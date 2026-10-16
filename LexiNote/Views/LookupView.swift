@@ -3,6 +3,12 @@ import SwiftData
 import SwiftUI
 
 struct LookupView: View {
+    private enum Mode: String, CaseIterable {
+        case dictionary = "翻译"
+        case multilingual = "多语言"
+        case dialect = "方言"
+    }
+
     @Environment(\.modelContext) private var modelContext
     @ObservedObject private var runtime = AppRuntime.shared
     @AppStorage("LexiNote.autoRecordToLibrary") private var autoRecordToLibrary = true
@@ -22,27 +28,33 @@ struct LookupView: View {
     @State private var player: AVPlayer?
     @State private var speech = AVSpeechSynthesizer()
     @State private var lookupToken = UUID()
+    @State private var automaticLookupTask: Task<Void, Never>?
+    @State private var lastRequestedQuery = ""
     @State private var showingComposer = false
     @State private var showAllSenses = false
+    @State private var mode: Mode = .dictionary
 
     private let dictionary = DictionaryService()
 
     var body: some View {
-        Group {
+        ZStack {
+            translationPage
+                .opacity(showingComposer ? 0 : 1)
+                .disabled(showingComposer)
+                .accessibilityHidden(showingComposer)
             if showingComposer {
                 saveSheet
-            } else {
-                lookupPage
             }
         }
         .frame(minWidth: 450, minHeight: 450)
         .tint(LexiStyle.accent)
         .onAppear { searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .lexiFocusLookup)) { _ in
-            if !showingComposer { searchFocused = true }
+            if !showingComposer && mode == .dictionary { searchFocused = true }
         }
         .onChange(of: runtime.lookupRequest?.id) { _, _ in
             guard let request = runtime.lookupRequest else { return }
+            mode = .dictionary
             searchText = request.term
             if request.term.isEmpty {
                 clearLookup()
@@ -50,9 +62,11 @@ struct LookupView: View {
                 Task { await lookup(openComposerWhenMissing: request.openComposerWhenMissing) }
             }
         }
+        .onChange(of: searchText) { _, _ in scheduleAutomaticLookup() }
         .onChange(of: runtime.saveShortcutID) { _, _ in
             guard runtime.page == .lookup else { return }
-            if showingComposer { saveOrEdit() } else { quickSave() }
+            if showingComposer { saveOrEdit() }
+            else if mode == .dictionary { quickSave() }
         }
         .onChange(of: runtime.escapeShortcutID) { _, _ in
             guard runtime.page == .lookup else { return }
@@ -61,6 +75,99 @@ struct LookupView: View {
             } else {
                 runtime.hide()
             }
+        }
+    }
+
+    private var translationPage: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                Picker("翻译方式", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { choice in
+                        Text(choice.rawValue).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 290)
+                Spacer()
+                Button("单词本") { runtime.push(.library) }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(LexiStyle.accent)
+                Button { runtime.push(.preferences) } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(LexiStyle.accent)
+                .frame(width: 24, height: 24)
+                .accessibilityLabel("偏好设置")
+                .help("偏好设置（⌘,）")
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .background(LexiStyle.canvas)
+
+            Divider()
+
+            ZStack {
+                lookupPage
+                    .opacity(mode == .dictionary ? 1 : 0)
+                    .disabled(mode != .dictionary)
+                    .accessibilityHidden(mode != .dictionary)
+                TranslationView(onLookupWord: { selectedWord in
+                    lookUpSelectedWord(selectedWord, save: false)
+                }, onSaveWord: { selectedWord in
+                    lookUpSelectedWord(selectedWord, save: true)
+                })
+                    .opacity(mode == .multilingual ? 1 : 0)
+                    .disabled(mode != .multilingual)
+                    .accessibilityHidden(mode != .multilingual)
+                DialectDictionaryView()
+                    .opacity(mode == .dialect ? 1 : 0)
+                    .disabled(mode != .dialect)
+                    .accessibilityHidden(mode != .dialect)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: mode) { _, newMode in
+            if newMode == .dictionary { searchFocused = true }
+            else { searchFocused = false }
+        }
+    }
+
+    private func lookUpSelectedWord(_ selectedWord: String, save: Bool) {
+        guard let term = ClipboardQuery.normalized(selectedWord) else { return }
+        mode = .dictionary
+        searchText = term
+        Task {
+            let completed = await lookup()
+            guard completed, save,
+                  VocabWord.normalize(originalTerm) == VocabWord.normalize(term) else { return }
+            quickSave()
+        }
+    }
+
+    private func scheduleAutomaticLookup() {
+        automaticLookupTask?.cancel()
+        let query = VocabWord.clean(searchText)
+        if query.isEmpty {
+            clearLookup()
+            return
+        }
+        if VocabWord.normalize(query) != VocabWord.normalize(originalTerm) {
+            lookupToken = UUID()
+            isLoading = false
+            entry = nil
+            savedWord = nil
+            message = nil
+        }
+        automaticLookupTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled,
+                  VocabWord.clean(searchText) == query,
+                  lastRequestedQuery != query else { return }
+            await lookup()
         }
     }
 
@@ -75,19 +182,9 @@ struct LookupView: View {
                     .focused($searchFocused)
                     .onSubmit { Task { await lookup() } }
                 if isLoading { ProgressView().controlSize(.small) }
-                Button("查询") { Task { await lookup() } }
+                Button("翻译") { Task { await lookup() } }
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.bordered)
-                Button("单词本") { runtime.push(.library) }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(LexiStyle.accent)
-                    .help("打开单词本")
-                Button("翻译") { runtime.push(.translation) }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(LexiStyle.accent)
-                    .help("打开多语言翻译")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
@@ -102,7 +199,7 @@ struct LookupView: View {
                         .padding(.vertical, 22)
                 } else {
                     ContentUnavailableView(
-                        "随手查一个词",
+                        "翻译一个单词",
                         systemImage: "character.book.closed",
                         description: Text("输入单词或短语，按回车查看释义。")
                     )
@@ -144,7 +241,7 @@ struct LookupView: View {
 
             if !originalTerm.isEmpty,
                VocabWord.normalize(originalTerm) != VocabWord.normalize(result.term) {
-                Text("由“\(originalTerm)”查到原形“\(result.term)”")
+                Text("“\(originalTerm)”的原形为“\(result.term)”")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -258,7 +355,7 @@ struct LookupView: View {
             Button {
                 showingComposer = false
             } label: {
-                Label("返回查词", systemImage: "chevron.left")
+                Label("返回翻译", systemImage: "chevron.left")
             }
             .buttonStyle(.plain)
             .foregroundStyle(LexiStyle.accent)
@@ -349,9 +446,13 @@ struct LookupView: View {
     }
 
     @MainActor
-    private func lookup(openComposerWhenMissing: Bool = false) async {
+    @discardableResult
+    private func lookup(openComposerWhenMissing: Bool = false) async -> Bool {
         let query = VocabWord.clean(searchText)
-        guard !query.isEmpty else { return }
+        guard !query.isEmpty else { return false }
+        automaticLookupTask?.cancel()
+        automaticLookupTask = nil
+        lastRequestedQuery = query
         let token = UUID()
         lookupToken = token
         message = nil
@@ -366,11 +467,11 @@ struct LookupView: View {
         autoSavedWordID = nil
         savedWord = findWord(query)
         let preferred = await dictionary.preferredTerm(for: query)
-        guard lookupToken == token else { return }
+        guard lookupToken == token else { return false }
         savedWord = savedWord ?? findWord(preferred)
         let key = VocabWord.normalize(preferred)
         let local = await dictionary.localEntry(term: preferred)
-        guard lookupToken == token else { return }
+        guard lookupToken == token else { return false }
         if local.hasDefinition {
             setEntry(local)
             autoRecord(local)
@@ -385,7 +486,7 @@ struct LookupView: View {
 
         isLoading = true
         let fresh = await dictionary.lookupResolved(original: query, preferred: preferred)
-        guard lookupToken == token else { return }
+        guard lookupToken == token else { return false }
         isLoading = false
         if fresh.wasFetchedOnline || cachedEntry == nil {
             savedWord = savedWord ?? findWord(fresh.term)
@@ -414,9 +515,13 @@ struct LookupView: View {
         if openComposerWhenMissing && entry?.hasDefinition == false {
             showingComposer = true
         }
+        return true
     }
 
     private func clearLookup() {
+        automaticLookupTask?.cancel()
+        automaticLookupTask = nil
+        lastRequestedQuery = ""
         lookupToken = UUID()
         isLoading = false
         entry = nil
@@ -477,7 +582,7 @@ struct LookupView: View {
             return
         }
         guard let entry else {
-            message = "请先查询单词。"
+            message = "请先翻译单词。"
             return
         }
         if entry.hasDefinition {

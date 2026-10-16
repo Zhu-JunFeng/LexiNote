@@ -42,7 +42,7 @@ struct RecommendationView: View {
                             Text(sample).font(.system(size: 16, design: .serif))
                         }
                         if !entry.hasDefinition {
-                            Text("暂未找到释义，可以从查词页手动填写。")
+                            Text("暂未找到释义，可以从翻译页手动填写。")
                                 .foregroundStyle(.secondary)
                         }
                     }

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftData
+import SwiftUI
 import XCTest
 @testable import LexiNote
 
@@ -47,6 +48,42 @@ final class AppRuntimeTests: XCTestCase {
         XCTAssertNil(ClipboardQuery.normalized("https://example.com"))
         XCTAssertNil(ClipboardQuery.normalized("hello@example.com"))
         XCTAssertNil(ClipboardQuery.normalized(""))
+    }
+
+    @available(macOS 15, *)
+    func testTranslationSelectionAcceptsEnglishWordsOnly() {
+        let text = "Please review the running shoes today."
+        let phrase = text.range(of: "running shoes")!
+        let selection = TextSelection(range: phrase)
+        XCTAssertEqual(TranslationSelectionQuery.englishWord(in: text, selection: selection), "running shoes")
+
+        let chinese = "请检查译文"
+        let chineseSelection = TextSelection(range: chinese.startIndex..<chinese.endIndex)
+        XCTAssertNil(TranslationSelectionQuery.englishWord(in: chinese, selection: chineseSelection))
+        XCTAssertNil(TranslationSelectionQuery.englishWord(in: text, selection: nil))
+    }
+
+    @available(macOS 15, *)
+    func testTranslationCancellationAndOfflineFallback() {
+        XCTAssertTrue(TranslationFailure.isCancellation(CancellationError()))
+        XCTAssertTrue(TranslationFailure.isCancellation(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+        XCTAssertTrue(TranslationFailure.isCancellation(NSError(
+            domain: "Translation", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "The operation was cancelled."])))
+        XCTAssertFalse(TranslationFailure.isCancellation(NSError(domain: "test", code: 42)))
+        XCTAssertEqual(TranslationDictionaryFallback.term("Bearer", sourceCode: "auto", targetCode: "zh"),
+                       "Bearer")
+        XCTAssertNil(TranslationDictionaryFallback.term("Bearer", sourceCode: "auto", targetCode: "fr"))
+        XCTAssertNil(TranslationDictionaryFallback.term("你好", sourceCode: "auto", targetCode: "zh"))
+        XCTAssertEqual(TranslationLanguage.code(for: Locale.Language(identifier: "en")), "en")
+        XCTAssertEqual(TranslationLanguage.code(for: Locale.Language(identifier: "zh-Hant-TW")), "zh-TW")
+        XCTAssertEqual(TranslationLanguage.reverseTargetCode(sourceCode: "auto", targetCode: "zh",
+                                                              detectedSourceCode: "en"), "en")
+        XCTAssertEqual(TranslationLanguage.reverseTargetCode(sourceCode: "auto", targetCode: "zh",
+                                                              detectedSourceCode: "zh"), "en")
+        XCTAssertEqual(TranslationLanguage.reverseTargetCode(sourceCode: "ja", targetCode: "zh",
+                                                              detectedSourceCode: nil), "ja")
     }
 
     func testClipboardLookupReturnsToSamePanelAndRejectsInvalidContent() throws {

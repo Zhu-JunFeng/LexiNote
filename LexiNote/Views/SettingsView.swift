@@ -15,7 +15,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text("偏好设置")
                     .font(.title2.weight(.semibold))
-                Text("让查词随时顺手可用。")
+                Text("让翻译随时顺手可用。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -24,9 +24,9 @@ struct SettingsView: View {
 
             Toggle(isOn: $autoRecordToLibrary) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("查到后自动记录到单词本")
+                    Text("翻译英文单词后自动加入单词本")
                         .font(.callout.weight(.medium))
-                    Text("有释义时保存首条意思；已有词卡不会被覆盖。")
+                    Text("适用于英文词条和选词翻译；已有词卡不会被覆盖。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -37,7 +37,7 @@ struct SettingsView: View {
 
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("打开查词窗口")
+                    Text("打开翻译")
                         .font(.callout.weight(.medium))
                     Text("在其他应用中也可以使用")
                         .font(.caption)

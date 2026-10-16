@@ -38,7 +38,7 @@ struct LibraryView: View {
                     ContentUnavailableView(
                         "还没有词卡",
                         systemImage: "character.book.closed",
-                        description: Text("按快捷键查词，保存想记住的释义与原句。")
+                        description: Text("按快捷键翻译单词，保存想记住的释义与原句。")
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if filteredWords.isEmpty {
