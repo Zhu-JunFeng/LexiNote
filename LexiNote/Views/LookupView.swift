@@ -3,10 +3,10 @@ import SwiftData
 import SwiftUI
 
 struct LookupView: View {
-    private enum Mode: String, CaseIterable {
-        case dictionary = "翻译"
-        case multilingual = "多语言"
+    private enum Mode: String {
+        case translation = "翻译"
         case dialect = "方言"
+        case dictionaryDetail = "词义"
     }
 
     @Environment(\.modelContext) private var modelContext
@@ -32,7 +32,7 @@ struct LookupView: View {
     @State private var lastRequestedQuery = ""
     @State private var showingComposer = false
     @State private var showAllSenses = false
-    @State private var mode: Mode = .dictionary
+    @State private var mode: Mode = .translation
 
     private let dictionary = DictionaryService()
 
@@ -48,32 +48,34 @@ struct LookupView: View {
         }
         .frame(minWidth: 450, minHeight: 450)
         .tint(LexiStyle.accent)
-        .onAppear { searchFocused = true }
+        .onAppear { searchFocused = mode == .dictionaryDetail }
         .onReceive(NotificationCenter.default.publisher(for: .lexiFocusLookup)) { _ in
-            if !showingComposer && mode == .dictionary { searchFocused = true }
+            if !showingComposer && mode == .dictionaryDetail { searchFocused = true }
         }
         .onChange(of: runtime.lookupRequest?.id) { _, _ in
             guard let request = runtime.lookupRequest else { return }
-            mode = .dictionary
-            searchText = request.term
-            if request.term.isEmpty {
-                clearLookup()
+            if request.openComposerWhenMissing {
+                mode = .dictionaryDetail
+                searchText = request.term
+                Task { await lookup(openComposerWhenMissing: true) }
             } else {
-                Task { await lookup(openComposerWhenMissing: request.openComposerWhenMissing) }
+                mode = .translation
+                clearLookup()
             }
         }
         .onChange(of: searchText) { _, _ in scheduleAutomaticLookup() }
         .onChange(of: runtime.saveShortcutID) { _, _ in
             guard runtime.page == .lookup else { return }
             if showingComposer { saveOrEdit() }
-            else if mode == .dictionary { quickSave() }
+            else if mode == .dictionaryDetail { quickSave() }
         }
         .onChange(of: runtime.escapeShortcutID) { _, _ in
             guard runtime.page == .lookup else { return }
             if showingComposer {
                 showingComposer = false
             } else {
-                runtime.hide()
+                if mode == .dictionaryDetail { mode = .translation }
+                else { runtime.hide() }
             }
         }
     }
@@ -81,14 +83,23 @@ struct LookupView: View {
     private var translationPage: some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                Picker("翻译方式", selection: $mode) {
-                    ForEach(Mode.allCases, id: \.self) { choice in
-                        Text(choice.rawValue).tag(choice)
+                if mode == .dictionaryDetail {
+                    Button {
+                        mode = .translation
+                    } label: {
+                        Label("返回翻译", systemImage: "chevron.left")
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(LexiStyle.accent)
+                } else {
+                    Picker("翻译方式", selection: $mode) {
+                        Text("翻译").tag(Mode.translation)
+                        Text("方言").tag(Mode.dialect)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 190)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 290)
                 Spacer()
                 Button("单词本") { runtime.push(.library) }
                     .buttonStyle(.plain)
@@ -112,17 +123,17 @@ struct LookupView: View {
 
             ZStack {
                 lookupPage
-                    .opacity(mode == .dictionary ? 1 : 0)
-                    .disabled(mode != .dictionary)
-                    .accessibilityHidden(mode != .dictionary)
-                TranslationView(onLookupWord: { selectedWord in
+                    .opacity(mode == .dictionaryDetail ? 1 : 0)
+                    .disabled(mode != .dictionaryDetail)
+                    .accessibilityHidden(mode != .dictionaryDetail)
+                TranslationView(isActive: mode == .translation, onLookupWord: { selectedWord in
                     lookUpSelectedWord(selectedWord, save: false)
                 }, onSaveWord: { selectedWord in
                     lookUpSelectedWord(selectedWord, save: true)
                 })
-                    .opacity(mode == .multilingual ? 1 : 0)
-                    .disabled(mode != .multilingual)
-                    .accessibilityHidden(mode != .multilingual)
+                    .opacity(mode == .translation ? 1 : 0)
+                    .disabled(mode != .translation)
+                    .accessibilityHidden(mode != .translation)
                 DialectDictionaryView()
                     .opacity(mode == .dialect ? 1 : 0)
                     .disabled(mode != .dialect)
@@ -131,14 +142,14 @@ struct LookupView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: mode) { _, newMode in
-            if newMode == .dictionary { searchFocused = true }
+            if newMode == .dictionaryDetail { searchFocused = true }
             else { searchFocused = false }
         }
     }
 
     private func lookUpSelectedWord(_ selectedWord: String, save: Bool) {
         guard let term = ClipboardQuery.normalized(selectedWord) else { return }
-        mode = .dictionary
+        mode = .dictionaryDetail
         searchText = term
         Task {
             let completed = await lookup()
@@ -534,7 +545,7 @@ struct LookupView: View {
         autoSavedWordID = nil
         message = nil
         showingComposer = false
-        searchFocused = true
+        searchFocused = mode == .dictionaryDetail
     }
 
     private func autoRecord(_ value: DictionaryEntry) {

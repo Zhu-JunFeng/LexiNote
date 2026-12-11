@@ -54,4 +54,23 @@ final class ReviewSchedulerTests: XCTestCase {
         XCTAssertEqual(cadence.activeMinutes, 0)
         XCTAssertEqual(cadence.targetMinutes, 45)
     }
+
+    func testRecommendationIntervalPersistsAndUpdatesCadence() {
+        let suite = "LexiNoteTests.interval.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(RecommendationInterval(defaults: defaults), RecommendationInterval())
+        let interval = RecommendationInterval(minimumMinutes: 15, maximumMinutes: 45)
+        interval.save(to: defaults)
+        XCTAssertEqual(RecommendationInterval(defaults: defaults), interval)
+
+        var cadence = RecommendationCadence(interval: interval)
+        XCTAssertTrue((15...45).contains(cadence.targetMinutes))
+        cadence.setInterval(RecommendationInterval(minimumMinutes: 5, maximumMinutes: 5))
+        XCTAssertEqual(cadence.targetMinutes, 5)
+        XCTAssertEqual(cadence.activeMinutes, 0)
+        XCTAssertEqual(RecommendationInterval(minimumMinutes: 260, maximumMinutes: 10),
+                       RecommendationInterval(minimumMinutes: 240, maximumMinutes: 240))
+    }
 }

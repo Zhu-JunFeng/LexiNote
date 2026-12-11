@@ -3,6 +3,46 @@ import XCTest
 @testable import LexiNote
 
 final class DictionaryAndBackupTests: XCTestCase {
+    func testBilingualDirectionDetectsChineseAndEnglishSentences() {
+        XCTAssertEqual(BilingualDirection.source(for: "我今天读了一本书。"), "zh")
+        XCTAssertEqual(BilingualDirection.source(for: "I read a book today."), "en")
+        XCTAssertEqual(BilingualDirection.target(for: "zh"), "en")
+        XCTAssertEqual(BilingualDirection.target(for: "en"), "zh")
+        XCTAssertNil(BilingualDirection.source(for: "123!?"))
+    }
+
+    func testOnlineTranslationFallsBackToGoogleWhenMyMemoryHasNoTranslation() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubTranslationURLProtocol.self]
+        let service = OnlineTranslationService(session: URLSession(configuration: configuration))
+        let result = try await service.translate("I read a book.", from: "en", to: "zh")
+        XCTAssertEqual(result.text, "我读了一本书。")
+        XCTAssertEqual(result.provider, .google)
+    }
+
+    func testOnlineTranslationUsesMyMemoryAndReportsGoogleRateLimit() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubTranslationURLProtocol.self]
+        let service = OnlineTranslationService(session: URLSession(configuration: configuration))
+        let result = try await service.translate("Hello", from: "en", to: "zh")
+        XCTAssertEqual(result.text, "你好")
+        XCTAssertEqual(result.provider, .myMemory)
+
+        do {
+            _ = try await service.translate("Rate limit", from: "en", to: "zh")
+            XCTFail("Expected the Google rate limit to be shown")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("429"))
+        }
+    }
+
+    func testOnlineTranslationChunksChineseByUTF8Bytes() {
+        let chunks = OnlineTranslationService.segments(for: String(repeating: "中文句子。", count: 90))
+        XCTAssertGreaterThan(chunks.count, 1)
+        XCTAssertTrue(chunks.allSatisfy { $0.utf8.count <= 500 })
+        XCTAssertEqual(chunks.joined(), String(repeating: "中文句子。", count: 90))
+    }
+
     func testBundledCantoneseDictionaryFindsColloquialTerm() async {
         let entry = await DialectDictionaryService().lookup("唔該", dialect: .cantonese)
         XCTAssertEqual(entry?.term, "唔該")
@@ -107,6 +147,33 @@ final class DictionaryAndBackupTests: XCTestCase {
         XCTAssertEqual(words.first?.chineseMeaning, "韧性")
         XCTAssertEqual(words.first?.example, "She showed resilience.")
     }
+}
+
+private final class StubTranslationURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let google = request.url?.host == "translate.googleapis.com"
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "q" })?.value
+        let limited = query == "Rate limit"
+        let body: String
+        if google {
+            body = #"[[["我读了一本书。","I read a book.",null,null,1]],null,"en"]"#
+        } else if limited {
+            body = #"{"responseData":{"translatedText":"Rate limit"},"responseStatus":200,"quotaFinished":true}"#
+        } else if query == "Hello" {
+            body = #"{"responseData":{"translatedText":"你好"},"responseStatus":200,"quotaFinished":false}"#
+        } else {
+            body = #"{"responseData":{"translatedText":"I read a book."},"responseStatus":200,"quotaFinished":false}"#
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: google && limited ? 429 : 200,
+                                       httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
 
 private final class StubHokkienURLProtocol: URLProtocol {

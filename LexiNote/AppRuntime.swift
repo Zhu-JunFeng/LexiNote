@@ -29,6 +29,20 @@ enum ClipboardQuery {
     }
 }
 
+enum TranslationInput {
+    static func normalized(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 2_000,
+              !text.lowercased().hasPrefix("http://"),
+              !text.lowercased().hasPrefix("https://"),
+              !text.contains("@"),
+              text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\r" || $0 == "\t" }),
+              text.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) else { return nil }
+        return text
+    }
+}
+
 extension Notification.Name {
     static let lexiFocusLookup = Notification.Name("LexiNote.focusLookup")
 }
@@ -200,7 +214,7 @@ final class AppRuntime: ObservableObject {
 
     func showLookupFromClipboard(pasteboard: NSPasteboard = .general) {
         let clipboard = pasteboard.pasteboardItems?.first?.string(forType: .string)
-        let term = ClipboardQuery.normalized(clipboard) ?? ""
+        let term = TranslationInput.normalized(clipboard) ?? ""
         showLookupRequest(term: term)
     }
 

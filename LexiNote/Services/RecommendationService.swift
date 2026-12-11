@@ -4,27 +4,61 @@ import SQLite3
 import SwiftData
 import UserNotifications
 
+struct RecommendationInterval: Equatable {
+    static let minimumKey = "LexiNote.recommendationMinimumMinutes"
+    static let maximumKey = "LexiNote.recommendationMaximumMinutes"
+    static let allowedMinutes = Array(stride(from: 5, through: 240, by: 5))
+
+    let minimumMinutes: Int
+    let maximumMinutes: Int
+
+    init(minimumMinutes: Int = 30, maximumMinutes: Int = 120) {
+        let minimum = min(max(minimumMinutes, 5), 240)
+        self.minimumMinutes = minimum
+        self.maximumMinutes = min(max(maximumMinutes, minimum), 240)
+    }
+
+    init(defaults: UserDefaults) {
+        self.init(minimumMinutes: defaults.object(forKey: Self.minimumKey) as? Int ?? 30,
+                  maximumMinutes: defaults.object(forKey: Self.maximumKey) as? Int ?? 120)
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(minimumMinutes, forKey: Self.minimumKey)
+        defaults.set(maximumMinutes, forKey: Self.maximumKey)
+    }
+
+    func nextTarget() -> Int { Int.random(in: minimumMinutes...maximumMinutes) }
+}
+
 /// Counts active minutes, so sleeping or stepping away never creates a reminder backlog.
 struct RecommendationCadence {
     private(set) var activeMinutes = 0
     private(set) var targetMinutes: Int
+    private(set) var interval: RecommendationInterval
 
-    init(targetMinutes: Int = Int.random(in: 30...120)) {
-        self.targetMinutes = targetMinutes
+    init(targetMinutes: Int? = nil, interval: RecommendationInterval = RecommendationInterval()) {
+        self.interval = interval
+        self.targetMinutes = targetMinutes ?? interval.nextTarget()
     }
 
-    mutating func tick(isActive: Bool, nextTarget: () -> Int = { Int.random(in: 30...120) }) -> Bool {
+    mutating func tick(isActive: Bool, nextTarget: (() -> Int)? = nil) -> Bool {
         guard isActive else { return false }
         activeMinutes += 1
         guard activeMinutes >= targetMinutes else { return false }
         activeMinutes = 0
-        targetMinutes = nextTarget()
+        targetMinutes = nextTarget?() ?? interval.nextTarget()
         return true
     }
 
-    mutating func reset(nextTarget: () -> Int = { Int.random(in: 30...120) }) {
+    mutating func reset(nextTarget: (() -> Int)? = nil) {
         activeMinutes = 0
-        targetMinutes = nextTarget()
+        targetMinutes = nextTarget?() ?? interval.nextTarget()
+    }
+
+    mutating func setInterval(_ newInterval: RecommendationInterval) {
+        interval = newInterval
+        reset()
     }
 }
 
@@ -80,11 +114,13 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
 
     @Published private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
     @Published private(set) var statusMessage: String?
+    @Published private(set) var interval = RecommendationInterval(defaults: .standard)
+    @Published private(set) var needsNotificationSettings = false
 
     private let center = UNUserNotificationCenter.current()
     private var modelContext: ModelContext?
     private var timer: Timer?
-    private var cadence = RecommendationCadence()
+    private var cadence = RecommendationCadence(interval: RecommendationInterval(defaults: .standard))
     private var screenAwake = true
     private var sessionActive = true
     private var isSending = false
@@ -94,6 +130,23 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
     private let lastKindKey = "LexiNote.lastRecommendationKind"
 
     private override init() { super.init() }
+
+    func setMinimumInterval(_ minutes: Int) {
+        setInterval(RecommendationInterval(minimumMinutes: minutes,
+                                           maximumMinutes: max(minutes, interval.maximumMinutes)))
+    }
+
+    func setMaximumInterval(_ minutes: Int) {
+        setInterval(RecommendationInterval(minimumMinutes: min(minutes, interval.minimumMinutes),
+                                           maximumMinutes: minutes))
+    }
+
+    private func setInterval(_ newInterval: RecommendationInterval) {
+        guard interval != newInterval else { return }
+        interval = newInterval
+        newInterval.save()
+        cadence.setInterval(newInterval)
+    }
 
     func prepare() {
         center.delegate = self
@@ -123,12 +176,14 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
                     guard self.isEnabled else { return }
                     switch settings.authorizationStatus {
                     case .authorized, .provisional:
+                        self.needsNotificationSettings = false
+                        self.statusMessage = nil
                         self.startTimer()
                         AppRuntime.shared.setRecommendationShortcutEnabled(true)
                     case .notDetermined:
                         self.setEnabled(true)
                     default:
-                        self.disable(message: "系统通知未获允许，请在系统设置中开启后重试。")
+                        self.disable(message: Self.permissionMessage, needsSettings: true)
                     }
                 }
             }
@@ -140,31 +195,73 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
         let requestID = UUID()
         authorizationRequestID = requestID
         Task {
+            let settings = await center.notificationSettings()
+            guard authorizationRequestID == requestID else { return }
+            switch settings.authorizationStatus {
+            case .authorized, .provisional:
+                activate()
+                return
+            case .notDetermined:
+                break
+            default:
+                disable(message: Self.permissionMessage, needsSettings: true)
+                return
+            }
             do {
                 let allowed = try await center.requestAuthorization(options: [.alert])
                 guard authorizationRequestID == requestID else { return }
-                guard allowed else {
-                    disable(message: "系统通知未获允许，请在系统设置中开启后重试。")
-                    return
+                let updated = await center.notificationSettings()
+                guard authorizationRequestID == requestID else { return }
+                if allowed && Self.isAuthorized(updated.authorizationStatus) {
+                    activate()
+                } else {
+                    disable(message: Self.permissionMessage, needsSettings: true)
                 }
-                isEnabled = true
-                UserDefaults.standard.set(true, forKey: Self.enabledKey)
-                statusMessage = nil
-                cadence = RecommendationCadence()
-                startTimer()
-                AppRuntime.shared.setRecommendationShortcutEnabled(true)
             } catch {
                 guard authorizationRequestID == requestID else { return }
-                disable(message: "无法开启通知：\(error.localizedDescription)")
+                let updated = await center.notificationSettings()
+                guard authorizationRequestID == requestID else { return }
+                if Self.isAuthorized(updated.authorizationStatus) {
+                    activate()
+                } else {
+                    disable(message: Self.authorizationErrorMessage(error),
+                            needsSettings: Self.isPermissionError(error) || updated.authorizationStatus == .denied)
+                }
             }
         }
     }
 
-    private func disable(message: String?) {
+    private static let permissionMessage = "macOS 未允许 LexiNote 发送通知。请在系统设置中允许通知，再重新打开此开关。"
+
+    private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
+        status == .authorized || status == .provisional
+    }
+
+    static func isPermissionError(_ error: Error) -> Bool {
+        let value = error as NSError
+        return value.domain == UNErrorDomain && value.code == UNError.Code.notificationsNotAllowed.rawValue
+    }
+
+    static func authorizationErrorMessage(_ error: Error) -> String {
+        isPermissionError(error) ? permissionMessage : "无法开启通知：\(error.localizedDescription)"
+    }
+
+    private func activate() {
+        isEnabled = true
+        UserDefaults.standard.set(true, forKey: Self.enabledKey)
+        statusMessage = nil
+        needsNotificationSettings = false
+        cadence = RecommendationCadence(interval: interval)
+        startTimer()
+        AppRuntime.shared.setRecommendationShortcutEnabled(true)
+    }
+
+    private func disable(message: String?, needsSettings: Bool = false) {
         authorizationRequestID = UUID()
         isEnabled = false
         UserDefaults.standard.set(false, forKey: Self.enabledKey)
         statusMessage = message
+        needsNotificationSettings = needsSettings
         timer?.invalidate()
         timer = nil
         AppRuntime.shared.setRecommendationShortcutEnabled(false)
@@ -202,7 +299,7 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
             let settings = await center.notificationSettings()
             guard settings.authorizationStatus == .authorized ||
                     settings.authorizationStatus == .provisional else {
-                disable(message: "系统通知未获允许，请在系统设置中开启后重试。")
+                disable(message: Self.permissionMessage, needsSettings: true)
                 return
             }
             let delivered = await sendRecommendation()
@@ -271,7 +368,9 @@ final class RecommendationService: NSObject, ObservableObject, UNUserNotificatio
             try await center.add(request)
             return true
         } catch {
-            statusMessage = "推荐通知发送失败：\(error.localizedDescription)"
+            statusMessage = Self.isPermissionError(error)
+                ? Self.permissionMessage : "推荐通知发送失败：\(error.localizedDescription)"
+            needsNotificationSettings = Self.isPermissionError(error)
             return false
         }
     }

@@ -13,6 +13,7 @@
 		2900E8396375CFC2CAD1D25E /* DialectDictionaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B025D86A4F42167F512007 /* DialectDictionaryView.swift */; };
 		3857031132B64334FDD20149 /* VocabWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844397703A8F366E46D91810 /* VocabWord.swift */; };
 		3BF5E0D0E506C82B75283B9B /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF3E21AA7F058F4C7A09E5F /* ReviewView.swift */; };
+		40FB668EDC9F02490A26952E /* OnlineTranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 541B6797AE34807E0184EBFA /* OnlineTranslationService.swift */; };
 		4712C36186F71ADD7AA1F858 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5183F993B10C1DDB30B94B07 /* Assets.xcassets */; };
 		50DE2924657A637AB76F3010 /* CC-CANTO-LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 39F53C9E2744B532855FB9EA /* CC-CANTO-LICENSE */; };
 		56D041897F82E6B42348D8B8 /* DICTIONARY-SOURCES.txt in Resources */ = {isa = PBXBuildFile; fileRef = E30872426B54A12E537B5133 /* DICTIONARY-SOURCES.txt */; };
@@ -62,6 +63,7 @@
 		44801EB83DE28BABA90B6DBC /* ReviewSchedulerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSchedulerTests.swift; sourceTree = "<group>"; };
 		5183F993B10C1DDB30B94B07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		53C1ECD8CFB2A13F52A937CD /* ReviewScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewScheduler.swift; sourceTree = "<group>"; };
+		541B6797AE34807E0184EBFA /* OnlineTranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineTranslationService.swift; sourceTree = "<group>"; };
 		5665AC210C62207A5E19214E /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		5A97098F802036A8547B7C05 /* AppRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRuntime.swift; sourceTree = "<group>"; };
 		75BF82F137F3FD335B874111 /* cccanto.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = cccanto.txt; sourceTree = "<group>"; };
@@ -107,6 +109,7 @@
 				C8750B48D63C9FB090102BF5 /* DialectDictionaryService.swift */,
 				0F5C1FF5DE557E4A2EBBAA2C /* DictionaryService.swift */,
 				F009799E920891A265FE8214 /* GlobalHotkey.swift */,
+				541B6797AE34807E0184EBFA /* OnlineTranslationService.swift */,
 				1E4C23EE6356E62851EA556D /* RecommendationService.swift */,
 			);
 			path = Services;
@@ -294,6 +297,7 @@
 				B4572C0939F29DA5ED19F370 /* LibraryView.swift in Sources */,
 				E6E95C779BBF65ACCD399C17 /* LookupView.swift in Sources */,
 				A78E1B7E668A3BF066F1AD20 /* MenuBarViews.swift in Sources */,
+				40FB668EDC9F02490A26952E /* OnlineTranslationService.swift in Sources */,
 				E142C33C2E0950E89C2E5C8C /* RecommendationService.swift in Sources */,
 				9E1E1D4C581DEBA7233D5490 /* RecommendationView.swift in Sources */,
 				6D937B5BBE67BFC5E2175499 /* ReviewScheduler.swift in Sources */,
@@ -382,9 +386,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -403,7 +408,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -466,9 +471,10 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_ALLOWED = YES;
+				CODE_SIGN_IDENTITY = "-";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -481,7 +487,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = "$(inherited) -lsqlite3";

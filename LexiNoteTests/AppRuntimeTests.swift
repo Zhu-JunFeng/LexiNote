@@ -1,6 +1,7 @@
 import AppKit
 import SwiftData
 import SwiftUI
+import UserNotifications
 import XCTest
 @testable import LexiNote
 
@@ -48,6 +49,14 @@ final class AppRuntimeTests: XCTestCase {
         XCTAssertNil(ClipboardQuery.normalized("https://example.com"))
         XCTAssertNil(ClipboardQuery.normalized("hello@example.com"))
         XCTAssertNil(ClipboardQuery.normalized(""))
+    }
+
+    func testTranslationShortcutAcceptsSentencesWithoutSavingThemAsWords() {
+        XCTAssertEqual(TranslationInput.normalized("  我今天读了一本书。  "), "我今天读了一本书。")
+        XCTAssertEqual(TranslationInput.normalized("I read a book.\nIt was useful."),
+                       "I read a book.\nIt was useful.")
+        XCTAssertNil(ClipboardQuery.normalized("I read a book.\nIt was useful."))
+        XCTAssertNil(TranslationInput.normalized("https://example.com"))
     }
 
     @available(macOS 15, *)
@@ -147,6 +156,17 @@ final class AppRuntimeTests: XCTestCase {
         defaults.removeObject(forKey: RecommendationService.enabledKey)
         RecommendationPreferenceMigration.initializeIfNeeded(defaults: defaults, hasExistingData: false)
         XCTAssertTrue(defaults.bool(forKey: RecommendationService.enabledKey))
+    }
+
+    @MainActor
+    func testNotificationPermissionErrorShowsSettingsGuidance() {
+        let denied = NSError(domain: UNErrorDomain,
+                             code: UNError.Code.notificationsNotAllowed.rawValue)
+        XCTAssertTrue(RecommendationService.isPermissionError(denied))
+        let message = RecommendationService.authorizationErrorMessage(denied)
+        XCTAssertTrue(message.contains("系统设置"))
+        XCTAssertFalse(message.contains("UNErrorDomain"))
+        XCTAssertFalse(RecommendationService.isPermissionError(NSError(domain: "test", code: 1)))
     }
 
     func testRecommendationHotkeyRegistrationFollowsSwitch() throws {
